@@ -177,10 +177,23 @@ namespace MigraziiRabotaitePj.Controllers
             return Ok();
 
         }
-        // створити Delete
-        //Створити модель Користувача(id, Date of birth, phone number, email, name, lastname)
-        // реалізувати CRUD та Automaper(DTO)
 
+        [HttpDelete("{id:guid}/image")]
+        public async Task<IActionResult> DeleteImage(Guid id, CancellationToken ct)
+        {
+            var product = await _db.Products.FirstOrDefaultAsync(x => x.Id == id, ct);
+
+            if (product == null)
+                return NotFound();
+
+            await _fileStorage.DeleteAsync(product.ImagePath, ct);
+
+            product.ImagePath = null;
+
+            await _db.SaveChangesAsync(ct);
+
+            return NoContent();
+        }
 
 
     }

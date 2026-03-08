@@ -1,12 +1,28 @@
 ﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using MigraziiRabotaitePj.Data;
 
 namespace MigraziiRabotaitePj.Controllers
 {
-    public class OrderController : Controller
+    [ApiController]
+    [Route("api/orders")]
+    public class OrderController : ControllerBase
     {
-        public IActionResult Index()
+        private readonly DataBase _db;
+
+        public OrderController(DataBase db)
         {
-            return View();
+            _db = db;
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> Get()
+        {
+            var orders = await _db.Orders
+                .Include(o => o.Items)
+                .ToListAsync();
+
+            return Ok(orders);
         }
     }
 }

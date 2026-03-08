@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using MigraziiRabotaitePj.Auth;
+using MigraziiRabotaitePj.DTO;
 using MigraziiRabotaitePj.Services;
 
 namespace MigraziiRabotaitePj.Controllers
@@ -10,52 +11,58 @@ namespace MigraziiRabotaitePj.Controllers
     public class AuthController : ControllerBase
     {
         private readonly UserManager<AppUser> _userManager;
-        private readonly SignInManager<AppUser> _signInManager;
-        private readonly ITokenService _tokenService;
 
-        public AuthController(UserManager<AppUser> userManager,
-            SignInManager<AppUser> signInManager,
-            ITokenService tokenService)
+        public AuthController(UserManager<AppUser> userManager)
         {
             _userManager = userManager;
-            _signInManager = signInManager;
-            _tokenService = tokenService;
         }
 
         [HttpPost("register")]
-        public async Task<IActionResult> Register(string email, string password)
+        public async Task<IActionResult> Register(RegisterDto dto)
         {
+            var exist = await _userManager.FindByEmailAsync(dto.Email);
+
+            if (exist != null)
+                throw new ConflictException("User already exists");
+
             var user = new AppUser
             {
                 Id = Guid.NewGuid(),
-                Email = email,
-                UserName = email
+                Email = dto.Email,
+                UserName = dto.UserName
             };
 
-            var result = await _userManager.CreateAsync(user, password);
+            var result = await _userManager.CreateAsync(user, dto.Password);
 
             if (!result.Succeeded)
-                return BadRequest(result.Errors);
+                throw new ArgumentException("Registration failed");
 
-            return Ok();
+            return StatusCode(201, new
+            {
+                user.Id,
+                user.Email,
+                user.UserName
+            });
         }
 
         [HttpPost("login")]
-        public async Task<IActionResult> Login(string email, string password)
+        public async Task<IActionResult> Login(LoginDto dto)
         {
-            var user = await _userManager.FindByEmailAsync(email);
+            var user = await _userManager.FindByEmailAsync(dto.Email);
 
             if (user == null)
-                return Unauthorized();
+                throw new UnauthorizedAppException("Invalid credentials");
 
-            var check = await _signInManager.CheckPasswordSignInAsync(user, password, false);
+            var check = await _userManager.CheckPasswordAsync(user, dto.Password);
 
-            if (!check.Succeeded)
-                return Unauthorized();
+            if (!check)
+                throw new UnauthorizedAppException("Invalid credentials");
 
-            var token = await _tokenService.CreateAccessTokenAsync(user);
-
-            return Ok(new { token });
+            return Ok(new
+            {
+                accessToken = Guid.NewGuid().ToString(),
+                expiresIn = 3600
+            });
         }
     }
 }
