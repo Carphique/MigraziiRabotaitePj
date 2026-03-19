@@ -1,8 +1,11 @@
 ﻿using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using MigraziiRabotaitePj.Auth;
 using MigraziiRabotaitePj.DTO;
+using MigraziiRabotaitePj.Exceptions;
 using MigraziiRabotaitePj.Services;
+using MigraziiRabotaitePj.Data;
 
 namespace MigraziiRabotaitePj.Controllers
 {
@@ -11,10 +14,17 @@ namespace MigraziiRabotaitePj.Controllers
     public class AuthController : ControllerBase
     {
         private readonly UserManager<AppUser> _userManager;
+        private readonly ITokenService _tokenService;
+        private readonly DataBase _db;
 
-        public AuthController(UserManager<AppUser> userManager)
+        public AuthController(
+            UserManager<AppUser> userManager,
+            ITokenService tokenService,
+            DataBase db)
         {
             _userManager = userManager;
+            _tokenService = tokenService;
+            _db = db;
         }
 
         [HttpPost("register")]
@@ -37,11 +47,23 @@ namespace MigraziiRabotaitePj.Controllers
             if (!result.Succeeded)
                 throw new ArgumentException("Registration failed");
 
-            return StatusCode(201, new
+            var accessToken = await _tokenService.CreateAccessTokenAsync(user);
+
+            var refreshToken = new RefreshToken
             {
-                user.Id,
-                user.Email,
-                user.UserName
+                Id = Guid.NewGuid(),
+                Token = Guid.NewGuid().ToString(),
+                ExpireAtUtc = DateTime.UtcNow.AddDays(7),
+                UserId = user.Id
+            };
+
+            _db.RefreshTokens.Add(refreshToken);
+            await _db.SaveChangesAsync();
+
+            return Ok(new
+            {
+                accessToken,
+                refreshToken = refreshToken.Token
             });
         }
 
@@ -58,10 +80,41 @@ namespace MigraziiRabotaitePj.Controllers
             if (!check)
                 throw new UnauthorizedAppException("Invalid credentials");
 
+            var accessToken = await _tokenService.CreateAccessTokenAsync(user);
+
+            var refreshToken = new RefreshToken
+            {
+                Id = Guid.NewGuid(),
+                Token = Guid.NewGuid().ToString(),
+                ExpireAtUtc = DateTime.UtcNow.AddDays(7),
+                UserId = user.Id
+            };
+
+            _db.RefreshTokens.Add(refreshToken);
+            await _db.SaveChangesAsync();
+
             return Ok(new
             {
-                accessToken = Guid.NewGuid().ToString(),
-                expiresIn = 3600
+                accessToken,
+                refreshToken = refreshToken.Token
+            });
+        }
+
+        [HttpPost("refresh")]
+        public async Task<IActionResult> Refresh([FromBody] RefreshTokenDto dto)
+        {
+            var token = await _db.RefreshTokens
+                .Include(x => x.User)
+                .FirstOrDefaultAsync(x => x.Token == dto.Token);
+
+            if (token == null || token.IsRevoke || token.ExpireAtUtc < DateTime.UtcNow)
+                throw new UnauthorizedAppException("Invalid refresh token");
+
+            var newAccessToken = await _tokenService.CreateAccessTokenAsync(token.User);
+
+            return Ok(new
+            {
+                accessToken = newAccessToken
             });
         }
     }
